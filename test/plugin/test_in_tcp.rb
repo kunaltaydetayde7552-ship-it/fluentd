@@ -323,6 +323,45 @@ class TcpInputTest < Test::Unit::TestCase
     end
   end
 
+  sub_test_case "regexp parser encoding errors" do
+    data("batch_emit", { extract: "" }, keep: true)
+    data("single_emit", { extract: "<extract>\ntag_key key\n</extract>\n" }, keep: true)
+    test "drop only the incompatible message and keep the connection open" do |data|
+      d = create_driver(base_config + %!
+        <parse>
+          @type regexp
+          expression /^(?<key>[^:：]+)[:：](?<value>.*)$/
+        </parse>
+        #{data[:extract]}
+      !)
+
+      d.run(expect_records: 4, timeout: 10) do
+        create_tcp_socket('127.0.0.1', @port) do |sock|
+          sock.write("a:1\nb：2\nc:3\n".b)
+          waiting(10) { sleep 0.01 until d.events.size >= 2 }
+
+          sock.write("d:4\n")
+          waiting(10) { sleep 0.01 until d.events.size >= 3 }
+
+          sock.write("e:5\n")
+          waiting(10) { sleep 0.01 until d.events.size >= 4 }
+        end
+      end
+
+      assert_equal(
+        [
+          { "key" => "a", "value" => "1" },
+          { "key" => "c", "value" => "3" },
+          { "key" => "d", "value" => "4" },
+          { "key" => "e", "value" => "5" },
+        ],
+        d.events.collect { |event| event[2] }
+      )
+      assert_equal 1, d.logs.count { |log| log.include?("invalid input") }
+      assert_false d.logs.any? { |log| log.include?("unexpected error on reading data") }
+    end
+  end
+
   sub_test_case "message_length_limit" do
     data("batch_emit", { extract: "" }, keep: true)
     data("single_emit", { extract: "<extract>\ntag_key tag\n</extract>\n" }, keep: true)

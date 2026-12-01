@@ -145,18 +145,22 @@ module Fluent::Plugin
                 next
               end
 
-              @parser.parse(msg) do |time, record|
-                unless time && record
-                  log.on_warn { warn_pattern_not_matched(msg) }
-                  next
-                end
+              begin
+                @parser.parse(msg) do |time, record|
+                  unless time && record
+                    log.on_warn { warn_pattern_not_matched(msg) }
+                    next
+                  end
 
-                tag = extract_tag_from_record(record)
-                tag ||= @tag
-                time ||= extract_time_from_record(record) || Fluent::EventTime.now
-                record[@source_address_key] = conn.remote_addr if @source_address_key
-                record[@source_hostname_key] = conn.remote_host if @source_hostname_key
-                router.emit(tag, time, record)
+                  tag = extract_tag_from_record(record)
+                  tag ||= @tag
+                  time ||= extract_time_from_record(record) || Fluent::EventTime.now
+                  record[@source_address_key] = conn.remote_addr if @source_address_key
+                  record[@source_hostname_key] = conn.remote_host if @source_hostname_key
+                  router.emit(tag, time, record)
+                end
+              rescue Encoding::CompatibilityError => e
+                log.warn "invalid input", error: e.to_s
               end
             end
             buf.slice!(0, pos) if pos > 0
@@ -204,16 +208,20 @@ module Fluent::Plugin
                 next
               end
 
-              @parser.parse(msg) do |time, record|
-                unless time && record
-                  log.on_warn { warn_pattern_not_matched(msg) }
-                  next
-                end
+              begin
+                @parser.parse(msg) do |time, record|
+                  unless time && record
+                    log.on_warn { warn_pattern_not_matched(msg) }
+                    next
+                  end
 
-                time ||= extract_time_from_record(record) || Fluent::EventTime.now
-                record[@source_address_key] = conn.remote_addr if @source_address_key
-                record[@source_hostname_key] = conn.remote_host if @source_hostname_key
-                es.add(time, record)
+                  time ||= extract_time_from_record(record) || Fluent::EventTime.now
+                  record[@source_address_key] = conn.remote_addr if @source_address_key
+                  record[@source_hostname_key] = conn.remote_host if @source_hostname_key
+                  es.add(time, record)
+                end
+              rescue Encoding::CompatibilityError => e
+                log.warn "invalid input", error: e.to_s
               end
             end
             router.emit_stream(@tag, es) unless es.empty?
